@@ -6,6 +6,8 @@ signal selection_allowed(bool)
 signal reset_all_unit_movement_points()
 signal unit_count_updated(int)
 signal reset_all_exhausted_units()
+signal enter_combat_phase(String)
+signal show_combat_dialouges()
 
 var active_unit: Unit
 var actions_paused: bool = false
@@ -15,9 +17,14 @@ var units: Array[Unit]
 
 func register_turn(turn: TurnState):
 	turn.new_turn_phase.connect(_on_new_turn_phase)
+	if turn.has_signal("show_phase_selection"):
+		turn.show_phase_selection.connect(_on_turn_show_phase_selection)
 	
 func register_unit(unit: Unit):
 	units.append(unit)
+	
+func register_combat_phase_decision(node: CombatPhaseDecision):
+	node.enter_combat_phase.connect(_on_combat_phase_decision_enter_combat)
 	
 func set_active_unit(unit: Unit):
 	active_unit = unit
@@ -55,7 +62,14 @@ func _on_new_turn_phase(phase: String):
 			print("GPS: Units Unselectable")
 			movement_allowed.emit(false)
 			selection_allowed.emit(false)
-	
+
+func _on_combat_phase_decision_enter_combat(phase: String):
+	print("GPS: Enter phase -> " + phase)
+	enter_combat_phase.emit(phase)
+
+func _on_turn_show_phase_selection():
+	show_combat_dialouges.emit()
+
 func pause_all_actions():
 	print("GPS: Pausing all actions")
 	actions_paused = true

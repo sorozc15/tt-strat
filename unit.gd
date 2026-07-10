@@ -21,6 +21,7 @@ var current_position = Vector2(0,0)
 var selectable = false
 var activated = false
 var exhausted = false
+var targets: Array[Unit] = []
 
 signal query_activation(Unit)
 signal movement_points_changed(float)
@@ -98,16 +99,23 @@ func movement() -> void:
 		global_position = current_position
 		line_preview.queue_redraw()
 
+func enter_ranged_combat():
+	targets.clear()
+	targets = get_valid_targets()
+	for body in targets:
+				body.input_event.connect(_on_unit_target_input_event.bind(body))
+				body.input_pickable = true
+
 func get_valid_targets() -> Array[Unit]:
-	var targets: Array[Unit] = []
+	var valid_targets: Array[Unit] = []
 	var overlapping_bodies = targeting_area.get_overlapping_bodies()
 	
 	for body in overlapping_bodies:
 		if body is Unit and body != self and body.current_wounds > 0:
-			targets.append(body)
+			valid_targets.append(body)
 			body.modulate = Color.RED
 			
-	return targets
+	return valid_targets
 
 func take_wounds(wounds: int):
 	current_wounds -= wounds
@@ -115,6 +123,24 @@ func take_wounds(wounds: int):
 	if current_wounds <= 0:
 		print(name + " has Died!")
 		modulate = Color.BLACK
+
+func combat(defender: Unit):
+	var hits = 0
+	for num in range(0, stats.attacks):
+		var roll = randi_range(1, 6)
+		if roll >= stats.accuracy:
+			hits += 1
+		
+	print(name + " landed " + str(hits) + " hits!")
+	
+	var wounds = 0
+	for num in range(0, hits):
+		var roll = randi_range(1, 6)
+		if roll < defender.stats.save:
+			wounds += 1
+			
+	print(defender.name + " takes " + str(wounds) + " wounds!")
+	defender.take_wounds(wounds)
 
 func _on_mouse_detection_area_mouse_entered() -> void:
 	hovered = true
@@ -142,6 +168,18 @@ func on_reset_all_unit_movement_points():
 func _on_reset_all_exhausted_units():
 	exhausted = false
 	modulate = Color.WHITE
+	
+func _on_unit_target_input_event(viewport: Node, event: InputEvent, shape_idx: int, targeted_unit: Unit):
+	if event.is_action_pressed("left_mouse_press"):
+		print("You clicked on: ", targeted_unit.name)
+		combat(targeted_unit)
+		for body in targets:
+				body.input_event.disconnect(_on_unit_target_input_event)
+				body.input_pickable = false
+		if targeted_unit.exhausted == true:
+			targeted_unit.modulate = Color.BLUE
+		else:
+			targeted_unit.modulate = Color.WHITE
 	
 func exhaust_unit():
 	exhausted = true

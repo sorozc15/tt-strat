@@ -8,6 +8,7 @@ class_name Unit extends CharacterBody2D
 
 @export var targeting_range: float = 150.0
 @export var stats: Stats = load("res://Resources/Knight.tres")
+@export_enum("1", "2") var team: String
 
 var current_movement_points: float
 var max_movement_points: float
@@ -21,6 +22,7 @@ var current_position = Vector2(0,0)
 var selectable = false
 var activated = false
 var exhausted = false
+var team_has_priorty = false
 var targets: Array[Unit] = []
 
 signal query_activation(Unit)
@@ -39,6 +41,7 @@ func _ready() -> void:
 	GameplaySingleton.reset_all_unit_movement_points.connect(on_reset_all_unit_movement_points)
 	GameplaySingleton.reset_all_exhausted_units.connect(_on_reset_all_exhausted_units)
 	GameplaySingleton.register_unit(self)
+	GameplaySingleton.update_priorty_team.connect(_on_update_priorty_team)
 	UiSingleton.register_unit(self)
 	
 	sprite.texture = stats.texture
@@ -60,7 +63,7 @@ func _process(delta: float) -> void:
 		movement()
 
 func activation() -> void:
-	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and hovered and not activated and not exhausted:
+	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and hovered and not activated and not exhausted and team_has_priorty:
 		query_activation.emit(self)
 
 func movement() -> void:
@@ -111,7 +114,7 @@ func get_valid_targets() -> Array[Unit]:
 	var overlapping_bodies = targeting_area.get_overlapping_bodies()
 	
 	for body in overlapping_bodies:
-		if body is Unit and body != self and body.current_wounds > 0:
+		if body is Unit and body != self and body.current_wounds > 0 and body.team != team:
 			valid_targets.append(body)
 			body.modulate = Color.RED
 			
@@ -145,7 +148,11 @@ func combat(defender: Unit):
 func _on_mouse_detection_area_mouse_entered() -> void:
 	hovered = true
 
-
+func _on_update_priorty_team(priorty_team: String) -> void:
+	if team == priorty_team:
+		team_has_priorty = true
+	else:
+		team_has_priorty = false
 
 func _on_mouse_detection_area_mouse_exited() -> void:
 	hovered = false
@@ -176,11 +183,11 @@ func _on_unit_target_input_event(viewport: Node, event: InputEvent, shape_idx: i
 		for body in targets:
 				body.input_event.disconnect(_on_unit_target_input_event)
 				body.input_pickable = false
-		if targeted_unit.exhausted == true:
-			targeted_unit.modulate = Color.BLUE
-		else:
-			targeted_unit.modulate = Color.WHITE
-	
+				if body.exhausted == true:
+					body.modulate = Color.BLUE
+				else:
+					body.modulate = Color.WHITE
+					
 func exhaust_unit():
 	exhausted = true
 	modulate = Color.BLUE

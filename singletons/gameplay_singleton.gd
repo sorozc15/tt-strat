@@ -1,14 +1,14 @@
 extends Node
 
-signal movement_allowed(bool)
 signal skip_turn()
-signal selection_allowed(bool)
 signal reset_all_unit_movement_points()
 signal unit_count_updated(int)
 signal reset_all_exhausted_units()
 signal enter_combat_phase(String)
 signal show_combat_dialouges()
 signal update_priorty_team(String)
+signal update_current_phase(String)
+signal update_unit_ui(Dictionary)
 
 var active_unit: Unit
 var actions_paused: bool = false
@@ -39,6 +39,7 @@ func register_combat_phase_decision(node: CombatPhaseDecision):
 	
 func set_active_unit(unit: Unit):
 	active_unit = unit
+	update_unit_ui.emit(active_unit.get_stats_as_dictionary())
 	
 func get_unactivated_units() -> int:
 	var num = 0;
@@ -48,25 +49,20 @@ func get_unactivated_units() -> int:
 	return num
 	
 func _on_new_turn_phase(phase: String):
+	update_current_phase.emit(phase)
 	match phase:
 		"Upkeep":
 			print("Team " + priortiy_team + " has priority")
-			movement_allowed.emit(false)
-			selection_allowed.emit(false)
 			unit_count_updated.emit(get_unactivated_units())
 		"Activation":
-			selection_allowed.emit(true)
+			for unit in units.filter(func(u): if u.team == priortiy_team: return u):
+				unit.set_input_pickable(true)
 			print("GPS: Selection allowed")
 		"Movement":
-			movement_allowed.emit(true)
-			selection_allowed.emit(false)
 			reset_all_unit_movement_points.emit()
 		"Ranged":
-			movement_allowed.emit(false)
 			active_unit.enter_ranged_combat()
 		"End":
-			movement_allowed.emit(false)
-			selection_allowed.emit(false)
 			active_unit.exhaust_unit()
 			if next_priority_team.filter(func(u): return not u.exhausted).size() > 0:
 				swap_priorty_team()
@@ -74,8 +70,6 @@ func _on_new_turn_phase(phase: String):
 				reset_all_exhausted_units.emit()
 		_:
 			print("GPS: Units Unselectable")
-			movement_allowed.emit(false)
-			selection_allowed.emit(false)
 
 func _on_combat_phase_decision_enter_combat(phase: String):
 	print("GPS: Enter phase -> " + phase)

@@ -6,7 +6,6 @@ class_name Unit extends CharacterBody2D
 @onready var sprite: Sprite2D = $UnitSprite
 @onready var health_bar: ProgressBar = $HealthBar
 
-@export var targeting_range: float = 150.0
 @export var stats: Stats = load("res://Resources/Knight.tres")
 @export_enum("1", "2") var team: String
 
@@ -14,12 +13,9 @@ var current_movement_points: float
 var max_movement_points: float
 var current_wounds: int
 
-var movement_allowed = false
-var hovered: bool = false
 var is_dragging: bool = false
 var inital_position = Vector2(0,0)
 var current_position = Vector2(0,0)
-var selectable = false
 var activated = false
 var exhausted = false
 var team_has_priorty = false
@@ -27,6 +23,8 @@ var targets: Array[Unit] = []
 
 signal query_activation(Unit)
 signal movement_points_changed(float)
+
+var current_phase: String
 
 var is_moving: bool = false:
 	set(value):
@@ -36,10 +34,9 @@ var is_moving: bool = false:
 			GameplaySingleton.pause_all_actions()
 
 func _ready() -> void:
-	GameplaySingleton.movement_allowed.connect(_on_movement_allowed)
-	GameplaySingleton.selection_allowed.connect(_on_selection_allowed)
 	GameplaySingleton.reset_all_unit_movement_points.connect(on_reset_all_unit_movement_points)
 	GameplaySingleton.reset_all_exhausted_units.connect(_on_reset_all_exhausted_units)
+	GameplaySingleton.update_current_phase.connect(_on_update_current_phase)
 	GameplaySingleton.register_unit(self)
 	GameplaySingleton.update_priorty_team.connect(_on_update_priorty_team)
 	UiSingleton.register_unit(self)
@@ -53,21 +50,17 @@ func _ready() -> void:
 	health_bar.max_value = stats.wounds
 	health_bar.value = health_bar.max_value
 	
+	input_pickable = false
+	targeting_area.input_pickable = false
 	if targeting_shape.shape is CircleShape2D:
-		targeting_shape.shape.radius = targeting_range
+		targeting_shape.shape.radius = stats.weapons[0].range
 
-func _process(delta: float) -> void:
-	if selectable:
-		activation()
-	if movement_allowed:
-		movement()
-
-func activation() -> void:
-	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and hovered and not activated and not exhausted and team_has_priorty:
+func activation(event: InputEvent) -> void:
+	if event.is_action_pressed("left_mouse_press") and not activated and not exhausted and team_has_priorty:
 		query_activation.emit(self)
 
-func movement() -> void:
-	if Input.is_action_just_released("left_mouse_press") and is_moving:
+func movement(event: InputEvent) -> void:
+	if event.is_action_released("left_mouse_press") and is_moving:
 		is_moving = false
 		is_dragging = false
 		current_movement_points -= inital_position.distance_to(global_position)
@@ -79,11 +72,10 @@ func movement() -> void:
 		line_preview.queue_redraw()
 		if current_movement_points <= 0:
 			activated = false
-			movement_allowed = false
 			GameplaySingleton.resume_all_actions()
 			GameplaySingleton.skip_current_turn()
 			return
-	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and activated and hovered and not is_dragging: #aka the unit just got picked up
+	if event.is_action_pressed("left_mouse_press") and activated and not is_dragging: #aka the unit just got picked up
 		is_moving = true
 		is_dragging = true
 		inital_position = global_position
@@ -129,7 +121,7 @@ func take_wounds(wounds: int):
 
 func combat(defender: Unit):
 	var hits = 0
-	for num in range(0, stats.attacks):
+	for num in range(0, stats.weapons[0].attacks):
 		var roll = randi_range(1, 6)
 		if roll >= stats.accuracy:
 			hits += 1
@@ -141,12 +133,10 @@ func combat(defender: Unit):
 		var roll = randi_range(1, 6)
 		if roll < defender.stats.save:
 			wounds += 1
-			
+	
+	wounds = wounds * stats.weapons[0].damage
 	print(defender.name + " takes " + str(wounds) + " wounds!")
 	defender.take_wounds(wounds)
-
-func _on_mouse_detection_area_mouse_entered() -> void:
-	hovered = true
 
 func _on_update_priorty_team(priorty_team: String) -> void:
 	if team == priorty_team:
@@ -154,20 +144,12 @@ func _on_update_priorty_team(priorty_team: String) -> void:
 	else:
 		team_has_priorty = false
 
-func _on_mouse_detection_area_mouse_exited() -> void:
-	hovered = false
-
 func _on_movement_preview_line_draw() -> void: #telling the movement preview line to draw a line
 	if is_dragging:
 		var local_start = to_local(inital_position)
 		var local_current = to_local(current_position)
 		line_preview.draw_line(local_start, local_current, Color.WHITE, 2, true)
-		
-func _on_movement_allowed(is_allowed: bool):
-	movement_allowed = is_allowed
 
-func _on_selection_allowed(is_allowed: bool):
-	selectable = is_allowed
 	
 func on_reset_all_unit_movement_points():
 	current_movement_points = max_movement_points
@@ -187,13 +169,38 @@ func _on_unit_target_input_event(viewport: Node, event: InputEvent, shape_idx: i
 					body.modulate = Color.BLUE
 				else:
 					body.modulate = Color.WHITE
-					
+
+func _on_update_current_phase(phase: String):
+	current_phase = phase
+
 func exhaust_unit():
 	exhausted = true
 	modulate = Color.BLUE
 	
 
+func get_stats_as_dictionary() -> Dictionary:
+	return {
+		"name": name,
+		"texture": stats.texture,
+		"wounds": stats.wounds,
+		"move": stats.move,
+		"accuracy": stats.accuracy,
+		"save": stats.save,
+	}
+
 func activate(is_activated: bool):
 	activated = is_activated
 	if activated:
 		GameplaySingleton.set_active_unit(self)
+
+func set_input_pickable(is_pickable: bool):
+	input_pickable = is_pickable
+
+func _on_input_event(viewport: Node, event: InputEvent, shape_idx: int) -> void:
+	if event.is_action_pressed("left_mouse_press"):
+		print(name + " has been clicked")
+	match current_phase:
+		"Activation":
+			activation(event)
+		"Movement":
+			movement(event)

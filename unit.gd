@@ -20,6 +20,7 @@ var activated = false
 var exhausted = false
 var team_has_priorty = false
 var targets: Array[Unit] = []
+var active_weapon: Weapon = null
 
 signal query_activation(Unit)
 signal movement_points_changed(float)
@@ -95,7 +96,9 @@ func movement(event: InputEvent) -> void:
 		current_position = global_position
 		line_preview.queue_redraw()
 
-func enter_ranged_combat():
+func enter_combat():
+	if not active_weapon:
+		return
 	targets.clear()
 	targets = get_valid_targets()
 	if stats.weapons.size() > 0:
@@ -125,6 +128,8 @@ func take_wounds(wounds: int):
 		modulate = Color.BLACK
 
 func combat(defender: Unit):
+	if exhausted:
+		return
 	var hits = 0
 	for num in range(0, stats.weapons[0].attacks):
 		var roll = randi_range(1, 6)
@@ -142,6 +147,12 @@ func combat(defender: Unit):
 	wounds = wounds * stats.weapons[0].damage
 	print(defender.name + " takes " + str(wounds) + " wounds!")
 	defender.take_wounds(wounds)
+	
+	if current_phase == "Melee":
+		exhaust_unit()
+		
+		if not defender.exhausted:
+			defender.combat(self)
 
 func _on_update_priorty_team(priorty_team: String) -> void:
 	if team == priorty_team:
@@ -185,7 +196,9 @@ func _on_update_current_phase(phase: String):
 func exhaust_unit():
 	exhausted = true
 	modulate = Color.BLUE
-	
+
+func get_weapon_as_list() -> Array[Weapon]:
+	return stats.weapons
 
 func get_stats_as_dictionary() -> Dictionary:
 	return {
@@ -204,6 +217,11 @@ func activate(is_activated: bool):
 
 func set_input_pickable(is_pickable: bool):
 	input_pickable = is_pickable
+
+func set_active_weapon(name: String):
+	for weapon in stats.weapons:
+		if weapon.name == name:
+			active_weapon = weapon
 
 func _on_input_event(viewport: Node, event: InputEvent, shape_idx: int) -> void:
 	if event.is_action_pressed("left_mouse_press"):

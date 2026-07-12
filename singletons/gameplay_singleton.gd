@@ -5,10 +5,10 @@ signal reset_all_unit_movement_points()
 signal unit_count_updated(int)
 signal reset_all_exhausted_units()
 signal enter_combat_phase(String)
-signal show_combat_dialouges()
 signal update_priorty_team(String)
 signal update_current_phase(String)
 signal update_unit_ui(Dictionary)
+signal show_weapon_list(list: Array[Weapon])
 
 var active_unit: Unit
 var actions_paused: bool = false
@@ -34,10 +34,10 @@ func register_unit(unit: Unit):
 		team_1.append(unit)
 	else:
 		team_2.append(unit)
-	
-func register_combat_phase_decision(node: CombatPhaseDecision):
-	node.enter_combat_phase.connect(_on_combat_phase_decision_enter_combat)
-	
+
+func register_weapon_list(list: WeaponList):
+	list.weapon_picked.connect(_on_weapon_picked)
+
 func set_active_unit(unit: Unit):
 	active_unit = unit
 	update_unit_ui.emit(active_unit.get_stats_as_dictionary())
@@ -62,7 +62,9 @@ func _on_new_turn_phase(phase: String):
 		"Movement":
 			reset_all_unit_movement_points.emit()
 		"Ranged":
-			active_unit.enter_ranged_combat()
+			active_unit.enter_combat()
+		"Melee":
+			active_unit.enter_combat()
 		"End":
 			active_unit.exhaust_unit()
 			if next_priority_team.filter(func(u): return not u.exhausted).size() > 0:
@@ -72,12 +74,9 @@ func _on_new_turn_phase(phase: String):
 		_:
 			print("GPS: Units Unselectable")
 
-func _on_combat_phase_decision_enter_combat(phase: String):
-	print("GPS: Enter phase -> " + phase)
-	enter_combat_phase.emit(phase)
-
 func _on_turn_show_phase_selection():
-	show_combat_dialouges.emit()
+	print("GPS: Showing weapon list")
+	show_weapon_list.emit(active_unit.get_weapon_as_list())
 
 func _on_turn_match_start():
 	var team_1_roll: int = 0
@@ -98,6 +97,10 @@ func _on_turn_match_start():
 
 func _on_show_unit_preview(unit_stats: Dictionary):
 	update_unit_ui.emit(unit_stats)
+
+func _on_weapon_picked(weapon_name: String, phase: String):
+	active_unit.set_active_weapon(weapon_name)
+	enter_combat_phase.emit(phase)
 
 func swap_priorty_team():
 	if priortiy_team == "1":

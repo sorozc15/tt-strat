@@ -28,6 +28,7 @@ func register_turn(turn: TurnState):
 		turn.show_phase_selection.connect(_on_turn_show_phase_selection)
 	
 func register_unit(unit: Unit):
+	unit.show_unit_preview.connect(_on_show_unit_preview)
 	units.append(unit)
 	if unit.team == "1":
 		team_1.append(unit)
@@ -55,9 +56,9 @@ func _on_new_turn_phase(phase: String):
 			print("Team " + priortiy_team + " has priority")
 			unit_count_updated.emit(get_unactivated_units())
 		"Activation":
+			pause_all_actions()
 			for unit in units.filter(func(u): if u.team == priortiy_team: return u):
 				unit.set_input_pickable(true)
-			print("GPS: Selection allowed")
 		"Movement":
 			reset_all_unit_movement_points.emit()
 		"Ranged":
@@ -95,6 +96,9 @@ func _on_turn_match_start():
 	print("Team " + priortiy_team + " has priorty")
 	update_priorty_team.emit(priortiy_team)
 
+func _on_show_unit_preview(unit_stats: Dictionary):
+	update_unit_ui.emit(unit_stats)
+
 func swap_priorty_team():
 	if priortiy_team == "1":
 		priortiy_team = "2"
@@ -113,10 +117,10 @@ func resume_all_actions():
 	actions_paused = false
 	
 func skip_current_turn():
-	skip_turn.emit()
+	if not actions_paused:
+		skip_turn.emit()
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not actions_paused:
-		if event.is_action_pressed("skip_turn"):
-			skip_turn.emit()
+	if event.is_action_pressed("skip_turn"):
+		skip_current_turn()
 		

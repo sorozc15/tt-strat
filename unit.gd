@@ -23,15 +23,11 @@ var targets: Array[Unit] = []
 
 signal query_activation(Unit)
 signal movement_points_changed(float)
+signal show_unit_preview(Dictionary)
 
 var current_phase: String
 
-var is_moving: bool = false:
-	set(value):
-		is_moving = value
-		if is_moving == true:
-			print("Unit: Emitting currently moving")
-			GameplaySingleton.pause_all_actions()
+var is_moving: bool = false
 
 func _ready() -> void:
 	GameplaySingleton.reset_all_unit_movement_points.connect(on_reset_all_unit_movement_points)
@@ -53,7 +49,7 @@ func _ready() -> void:
 	input_pickable = false
 	targeting_area.input_pickable = false
 	if targeting_shape.shape is CircleShape2D:
-		targeting_shape.shape.radius = stats.weapons[0].range
+		targeting_shape.shape.radius = stats.weapons[0].range * GameplaySingleton.inches_to_pixels
 
 func activation(event: InputEvent) -> void:
 	if event.is_action_pressed("left_mouse_press") and not activated and not exhausted and team_has_priorty:
@@ -61,6 +57,7 @@ func activation(event: InputEvent) -> void:
 
 func movement(event: InputEvent) -> void:
 	if event.is_action_released("left_mouse_press") and is_moving:
+		GameplaySingleton.resume_all_actions()
 		is_moving = false
 		is_dragging = false
 		current_movement_points -= inital_position.distance_to(global_position)
@@ -76,6 +73,7 @@ func movement(event: InputEvent) -> void:
 			GameplaySingleton.skip_current_turn()
 			return
 	if event.is_action_pressed("left_mouse_press") and activated and not is_dragging: #aka the unit just got picked up
+		GameplaySingleton.pause_all_actions()
 		is_moving = true
 		is_dragging = true
 		inital_position = global_position
@@ -84,24 +82,31 @@ func movement(event: InputEvent) -> void:
 	if is_dragging: #while we're still holding down the mouse button
 		var mouse_pos = get_global_mouse_position()
 		var distance_to_mouse = inital_position.distance_to(mouse_pos)
+		var target_position = mouse_pos
 		
-		if distance_to_mouse <= current_movement_points:
-			current_position = mouse_pos
-		else:
+		if distance_to_mouse > current_movement_points:
 			var direction = (mouse_pos - inital_position).normalized()
-			current_position = inital_position + (direction * current_movement_points)
-			
-		global_position = current_position
+			target_position = inital_position + (direction * current_movement_points)
+		
+		var target_velocity = target_position - global_position
+		
+		var collision = move_and_collide(target_velocity)
+		
+		current_position = global_position
 		line_preview.queue_redraw()
 
 func enter_ranged_combat():
 	targets.clear()
 	targets = get_valid_targets()
+	if stats.weapons.size() > 0:
+		line_preview.update_range_preview(true, stats.weapons[0].range * GameplaySingleton.inches_to_pixels)
+	
 	for body in targets:
 				body.input_event.connect(_on_unit_target_input_event.bind(body))
 				body.input_pickable = true
 
 func get_valid_targets() -> Array[Unit]:
+	print(name + " gettign valid units")
 	var valid_targets: Array[Unit] = []
 	var overlapping_bodies = targeting_area.get_overlapping_bodies()
 	
@@ -145,7 +150,7 @@ func _on_update_priorty_team(priorty_team: String) -> void:
 		team_has_priorty = false
 
 func _on_movement_preview_line_draw() -> void: #telling the movement preview line to draw a line
-	if is_dragging:
+	if is_dragging and current_phase == "Movement":
 		var local_start = to_local(inital_position)
 		var local_current = to_local(current_position)
 		line_preview.draw_line(local_start, local_current, Color.WHITE, 2, true)
@@ -162,8 +167,12 @@ func _on_unit_target_input_event(viewport: Node, event: InputEvent, shape_idx: i
 	if event.is_action_pressed("left_mouse_press"):
 		print("You clicked on: ", targeted_unit.name)
 		combat(targeted_unit)
+		
+		line_preview.update_range_preview(false, 0.0)
+		
 		for body in targets:
-				body.input_event.disconnect(_on_unit_target_input_event)
+				if body.input_event.is_connected(_on_unit_target_input_event):
+					body.input_event.disconnect(_on_unit_target_input_event)
 				body.input_pickable = false
 				if body.exhausted == true:
 					body.modulate = Color.BLUE

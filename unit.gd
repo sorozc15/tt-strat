@@ -31,6 +31,7 @@ var activated = false
 var exhausted = false
 var team_has_priorty = false
 var current_phase: String
+var is_dead = false
 
 #- Signals
 signal query_activation(Unit)
@@ -143,39 +144,51 @@ func take_wounds(wounds: int):
 	current_wounds -= wounds
 	health_bar.value = current_wounds
 	if current_wounds <= 0:
-		print(name + " has Died!")
+		GameplaySingleton.print_to_log(name + " has Died!")
 		modulate = Color.BLACK
+		is_dead = true
 
 func combat(defender: Unit):
-	if exhausted:
+	if exhausted or active_weapon == null:
 		return
 	var hits = 0
-	for num in range(0, stats.weapons[0].attacks):
+	var hit_rolls = ""
+	for num in range(0, active_weapon.attacks):
 		var roll = randi_range(1, 6)
+		hit_rolls = hit_rolls + str(roll)
 		if roll >= stats.accuracy:
 			hits += 1
 		
-	GameplaySingleton.print_to_log(name + " landed " + str(hits) + " hits!")
+	GameplaySingleton.print_to_log(name + " landed " + str(hits) + " hits!" + "(" + hit_rolls + ")")
 	
 	var wounds = 0
+	var wound_rolls = ""
 	for num in range(0, hits):
 		var roll = randi_range(1, 6)
+		wound_rolls = wound_rolls + str(roll)
 		if roll < defender.stats.save:
 			wounds += 1
 	
-	wounds = wounds * stats.weapons[0].damage
-	GameplaySingleton.print_to_log(defender.name + " takes " + str(wounds) + " wounds!")
+	wounds = wounds * active_weapon.damage
+	GameplaySingleton.print_to_log(defender.name + " takes " + str(wounds) + " wounds!" + "(" + wound_rolls + ")")
 	defender.take_wounds(wounds)
 	
 	if current_phase == "Melee":
 		exhaust_unit()
 		
 		if not defender.exhausted:
+			var melee_weapons = defender.get_weapon_as_list().filter(func(u): return u.type == "Melee")
+			if melee_weapons.is_empty():
+				defender.active_weapon = load("res://Resources/Weapons/unarmed.tres")
+			else:
+				defender.active_weapon = melee_weapons[0]
 			defender.combat(self)
+			defender.active_weapon = null
 
 func exhaust_unit():
 	exhausted = true
-	modulate = Color.BLUE
+	if not is_dead:
+		modulate = Color.BLUE
 
 func get_weapon_as_list() -> Array[Weapon]:
 	return stats.weapons
@@ -222,8 +235,9 @@ func _on_reset_all_unit_movement_points():
 	current_movement_points = max_movement_points
 	
 func _on_reset_all_exhausted_units():
-	exhausted = false
-	modulate = Color.WHITE
+	if not is_dead:
+		exhausted = false
+		modulate = Color.WHITE
 	
 func _on_unit_target_input_event(viewport: Node, event: InputEvent, shape_idx: int, targeted_unit: Unit):
 	if event.is_action_pressed("left_mouse_press"):
@@ -237,9 +251,9 @@ func _on_unit_target_input_event(viewport: Node, event: InputEvent, shape_idx: i
 				if body.input_event.is_connected(_on_unit_target_input_event):
 					body.input_event.disconnect(_on_unit_target_input_event)
 				body.input_pickable = false
-				if body.exhausted == true:
+				if body.exhausted == true and not is_dead:
 					body.modulate = Color.BLUE
-				else:
+				elif not is_dead:
 					body.modulate = Color.WHITE
 		input_pickable = true
 		activated = false
@@ -248,7 +262,7 @@ func _on_update_current_phase(phase: String):
 	current_phase = phase
 
 func _on_input_event(viewport: Node, event: InputEvent, shape_idx: int) -> void:
-	if event.is_action_pressed("left_mouse_press"):
+	if event.is_action_pressed("left_mouse_press") and not is_dead:
 		match current_phase:
 			"Activation":
 				activation(event)

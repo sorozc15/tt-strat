@@ -68,9 +68,9 @@ func _on_new_turn_phase(phase: String):
 			active_unit.enter_combat()
 		"End":
 			active_unit.exhaust_unit()
-			if next_priority_team.filter(func(u): return not u.exhausted).size() > 0:
+			if next_priority_team.filter(func(u): return not u.exhausted and not u.is_dead).size() > 0:
 				swap_priorty_team()
-			if units.filter(func (u): return not u.exhausted).size() == 0:
+			if units.filter(func (u): return not u.exhausted and not u.is_dead).size() == 0:
 				reset_all_exhausted_units.emit()
 		_:
 			print("GPS: Units Unselectable")

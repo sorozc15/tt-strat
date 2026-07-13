@@ -21,8 +21,8 @@ func _on_button_pressed() -> void:
 	if unit_selected:
 		activate_unit.emit()
 		visible = false
-		GameplaySingleton.skip_current_turn()
 		GameplaySingleton.resume_all_actions()
+		GameplaySingleton.skip_current_turn()
 		
 func _on_activate_activation_ui():
 	active = true

@@ -9,6 +9,7 @@ signal update_priorty_team(String)
 signal update_current_phase(String)
 signal update_unit_ui(Dictionary)
 signal show_weapon_list(list: Array[Weapon])
+signal update_log(text: String)
 
 var active_unit: Unit
 var actions_paused: bool = false
@@ -122,6 +123,9 @@ func resume_all_actions():
 func skip_current_turn():
 	if not actions_paused:
 		skip_turn.emit()
+
+func print_to_log(text: String) -> void:
+	update_log.emit(text)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("skip_turn"):

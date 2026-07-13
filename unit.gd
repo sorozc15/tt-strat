@@ -1,42 +1,51 @@
 class_name Unit extends CharacterBody2D
 
+# -References to Nodes
 @onready var line_preview: Node2D = $MovementPreviewLine
 @onready var targeting_area: Area2D = $TargetingArea
 @onready var targeting_shape: CollisionShape2D = $TargetingArea/CollisionShape2D
 @onready var sprite: Sprite2D = $UnitSprite
 @onready var health_bar: ProgressBar = $HealthBar
 
+# -Exported Values
 @export var stats: Stats = load("res://Resources/Knight.tres")
 @export_enum("1", "2") var team: String
 
+
+# -Movement Variables
 var current_movement_points: float
 var max_movement_points: float
-var current_wounds: int
-
+var drag_target_position: Vector2 = Vector2.ZERO
 var is_dragging: bool = false
 var inital_position = Vector2(0,0)
 var current_position = Vector2(0,0)
-var activated = false
-var exhausted = false
-var team_has_priorty = false
+var is_moving: bool = false
+
+# -Combat Variables
+var current_wounds: int
 var targets: Array[Unit] = []
 var active_weapon: Weapon = null
 
+# -Turn Variables
+var activated = false
+var exhausted = false
+var team_has_priorty = false
+var current_phase: String
+
+#- Signals
 signal query_activation(Unit)
 signal movement_points_changed(float)
 signal show_unit_preview(Dictionary)
 
-var current_phase: String
-
-var is_moving: bool = false
-
 func _ready() -> void:
-	GameplaySingleton.reset_all_unit_movement_points.connect(on_reset_all_unit_movement_points)
+	GameplaySingleton.reset_all_unit_movement_points.connect(_on_reset_all_unit_movement_points)
 	GameplaySingleton.reset_all_exhausted_units.connect(_on_reset_all_exhausted_units)
 	GameplaySingleton.update_current_phase.connect(_on_update_current_phase)
 	GameplaySingleton.register_unit(self)
 	GameplaySingleton.update_priorty_team.connect(_on_update_priorty_team)
 	UiSingleton.register_unit(self)
+	
+	health_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	
 	sprite.texture = stats.texture
 	name = stats.name
@@ -52,11 +61,18 @@ func _ready() -> void:
 	if targeting_shape.shape is CircleShape2D:
 		targeting_shape.shape.radius = stats.weapons[0].range * GameplaySingleton.inches_to_pixels
 
-func activation(event: InputEvent) -> void:
-	if event.is_action_pressed("left_mouse_press") and not activated and not exhausted and team_has_priorty:
-		query_activation.emit(self)
+func _physics_process(delta: float) -> void:
+	if is_dragging  and current_phase == "Movement":
+		var target_velocity = drag_target_position - global_position
+		move_and_collide(target_velocity)
+		
+		current_position = global_position
+		line_preview.queue_redraw()
 
-func movement(event: InputEvent) -> void:
+func _unhandled_input(event: InputEvent) -> void:
+	if current_phase != "Movement":
+		return
+		
 	if event.is_action_released("left_mouse_press") and is_moving:
 		GameplaySingleton.resume_all_actions()
 		is_moving = false
@@ -68,39 +84,42 @@ func movement(event: InputEvent) -> void:
 		
 		movement_points_changed.emit(current_movement_points)
 		line_preview.queue_redraw()
+		
 		if current_movement_points <= 0:
 			activated = false
 			GameplaySingleton.resume_all_actions()
 			GameplaySingleton.skip_current_turn()
 			return
+			
 	if event.is_action_pressed("left_mouse_press") and activated and not is_dragging: #aka the unit just got picked up
 		GameplaySingleton.pause_all_actions()
 		is_moving = true
 		is_dragging = true
 		inital_position = global_position
 		current_position = inital_position
+		drag_target_position = inital_position
+		return
 	
-	if is_dragging: #while we're still holding down the mouse button
+	if is_dragging and event is InputEventMouseMotion: #while we're still holding down the mouse button
 		var mouse_pos = get_global_mouse_position()
 		var distance_to_mouse = inital_position.distance_to(mouse_pos)
-		var target_position = mouse_pos
 		
 		if distance_to_mouse > current_movement_points:
 			var direction = (mouse_pos - inital_position).normalized()
-			target_position = inital_position + (direction * current_movement_points)
-		
-		var target_velocity = target_position - global_position
-		
-		var collision = move_and_collide(target_velocity)
-		
-		current_position = global_position
-		line_preview.queue_redraw()
+			drag_target_position = inital_position + (direction * current_movement_points)
+		else:
+			drag_target_position = mouse_pos
+
+func activation(event: InputEvent) -> void:
+	if event.is_action_pressed("left_mouse_press") and not activated and not exhausted and team_has_priorty:
+		query_activation.emit(self)
 
 func enter_combat():
 	if not active_weapon:
 		return
 	targets.clear()
 	targets = get_valid_targets()
+	input_pickable = false
 	if stats.weapons.size() > 0:
 		line_preview.update_range_preview(true, stats.weapons[0].range * GameplaySingleton.inches_to_pixels)
 	
@@ -136,7 +155,7 @@ func combat(defender: Unit):
 		if roll >= stats.accuracy:
 			hits += 1
 		
-	print(name + " landed " + str(hits) + " hits!")
+	GameplaySingleton.print_to_log(name + " landed " + str(hits) + " hits!")
 	
 	var wounds = 0
 	for num in range(0, hits):
@@ -145,7 +164,7 @@ func combat(defender: Unit):
 			wounds += 1
 	
 	wounds = wounds * stats.weapons[0].damage
-	print(defender.name + " takes " + str(wounds) + " wounds!")
+	GameplaySingleton.print_to_log(defender.name + " takes " + str(wounds) + " wounds!")
 	defender.take_wounds(wounds)
 	
 	if current_phase == "Melee":
@@ -153,45 +172,6 @@ func combat(defender: Unit):
 		
 		if not defender.exhausted:
 			defender.combat(self)
-
-func _on_update_priorty_team(priorty_team: String) -> void:
-	if team == priorty_team:
-		team_has_priorty = true
-	else:
-		team_has_priorty = false
-
-func _on_movement_preview_line_draw() -> void: #telling the movement preview line to draw a line
-	if is_dragging and current_phase == "Movement":
-		var local_start = to_local(inital_position)
-		var local_current = to_local(current_position)
-		line_preview.draw_line(local_start, local_current, Color.WHITE, 2, true)
-
-	
-func on_reset_all_unit_movement_points():
-	current_movement_points = max_movement_points
-	
-func _on_reset_all_exhausted_units():
-	exhausted = false
-	modulate = Color.WHITE
-	
-func _on_unit_target_input_event(viewport: Node, event: InputEvent, shape_idx: int, targeted_unit: Unit):
-	if event.is_action_pressed("left_mouse_press"):
-		print("You clicked on: ", targeted_unit.name)
-		combat(targeted_unit)
-		
-		line_preview.update_range_preview(false, 0.0)
-		
-		for body in targets:
-				if body.input_event.is_connected(_on_unit_target_input_event):
-					body.input_event.disconnect(_on_unit_target_input_event)
-				body.input_pickable = false
-				if body.exhausted == true:
-					body.modulate = Color.BLUE
-				else:
-					body.modulate = Color.WHITE
-
-func _on_update_current_phase(phase: String):
-	current_phase = phase
 
 func exhaust_unit():
 	exhausted = true
@@ -223,11 +203,52 @@ func set_active_weapon(name: String):
 		if weapon.name == name:
 			active_weapon = weapon
 
+#- Signal Handlers
+
+func _on_update_priorty_team(priorty_team: String) -> void:
+	if team == priorty_team:
+		team_has_priorty = true
+	else:
+		team_has_priorty = false
+
+func _on_movement_preview_line_draw() -> void: #telling the movement preview line to draw a line
+	if is_dragging and current_phase == "Movement":
+		var local_start = to_local(inital_position)
+		var local_current = to_local(current_position)
+		line_preview.draw_line(local_start, local_current, Color.WHITE, 2, true)
+
+	
+func _on_reset_all_unit_movement_points():
+	current_movement_points = max_movement_points
+	
+func _on_reset_all_exhausted_units():
+	exhausted = false
+	modulate = Color.WHITE
+	
+func _on_unit_target_input_event(viewport: Node, event: InputEvent, shape_idx: int, targeted_unit: Unit):
+	if event.is_action_pressed("left_mouse_press"):
+		viewport.set_input_as_handled()
+		print("You clicked on: ", targeted_unit.name)
+		combat(targeted_unit)
+		
+		line_preview.update_range_preview(false, 0.0)
+		
+		for body in targets:
+				if body.input_event.is_connected(_on_unit_target_input_event):
+					body.input_event.disconnect(_on_unit_target_input_event)
+				body.input_pickable = false
+				if body.exhausted == true:
+					body.modulate = Color.BLUE
+				else:
+					body.modulate = Color.WHITE
+		input_pickable = true
+		activated = false
+
+func _on_update_current_phase(phase: String):
+	current_phase = phase
+
 func _on_input_event(viewport: Node, event: InputEvent, shape_idx: int) -> void:
 	if event.is_action_pressed("left_mouse_press"):
-		print(name + " has been clicked")
-	match current_phase:
-		"Activation":
-			activation(event)
-		"Movement":
-			movement(event)
+		match current_phase:
+			"Activation":
+				activation(event)
